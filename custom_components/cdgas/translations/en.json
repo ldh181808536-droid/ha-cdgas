@@ -1,0 +1,33 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Log in to Chengdu Gas",
+        "description": "Choose a login method and enter your details. SMS login will send a verification code first.",
+        "data": {
+          "auth_type": "Login method",
+          "mobile": "Mobile number",
+          "password": "Password"
+        }
+      },
+      "sms_code": {
+        "title": "SMS verification code",
+        "description": "A code has been sent to {mobile}. Enter the verification code.",
+        "data": {
+          "code": "Verification code"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid mobile number or password",
+      "invalid_code": "Invalid or expired verification code",
+      "invalid_mobile": "Enter a valid mobile number",
+      "password_required": "Enter the password or use SMS login",
+      "sms_send_failed": "Failed to send the verification code",
+      "cannot_connect": "Unable to connect to Chengdu Gas"
+    },
+    "abort": {
+      "already_configured": "This mobile number is already configured"
+    }
+  }
+}
