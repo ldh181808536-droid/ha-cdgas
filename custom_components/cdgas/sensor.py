@@ -345,7 +345,6 @@ class CdgasSensor(CoordinatorEntity[CdgasCoordinator], SensorEntity):
         self._definition = definition
         self._attr_name = definition.name
         self._attr_unique_id = f"{DOMAIN}_{entry.entry_id}_{definition.key}"
-        self._attr_suggested_object_id = f"cdgas_{definition.key}"
         self._attr_icon = definition.icon
         if definition.unit is not None:
             self._attr_native_unit_of_measurement = definition.unit
@@ -358,6 +357,11 @@ class CdgasSensor(CoordinatorEntity[CdgasCoordinator], SensorEntity):
             model="微网厅",
             configuration_url="https://m.cdgas.com/page/index.html",
         )
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """固定生成 sensor.cdgas_xxx 形式的实体 ID。"""
+        return f"cdgas_{self._definition.key}"
 
     @property
     def native_value(self) -> Any:

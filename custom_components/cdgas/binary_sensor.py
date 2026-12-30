@@ -43,7 +43,6 @@ class CdgasHeatingUserBinarySensor(CoordinatorEntity[CdgasCoordinator], BinarySe
         super().__init__(coordinator)
         self._entry = entry
         self._attr_unique_id = f"{DOMAIN}_{entry.entry_id}_heating_user"
-        self._attr_suggested_object_id = "cdgas_heating_user"
         self._attr_icon = "mdi:radiator"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
@@ -52,6 +51,11 @@ class CdgasHeatingUserBinarySensor(CoordinatorEntity[CdgasCoordinator], BinarySe
             model="微网厅",
             configuration_url="https://m.cdgas.com/page/index.html",
         )
+
+    @property
+    def suggested_object_id(self) -> str | None:
+        """固定生成 binary_sensor.cdgas_heating_user 实体 ID。"""
+        return "cdgas_heating_user"
 
     @property
     def is_on(self) -> bool | None:
