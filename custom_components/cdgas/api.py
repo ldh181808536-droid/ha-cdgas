@@ -277,6 +277,15 @@ class CdgasClient:
         """全部已绑定燃气卡列表。"""
         return self._post_encrypted(f"{API_PREFIX}/gascard/getCarData", {}, token=token)
 
+    def get_domain_cards(self, token: str) -> dict[str, Any]:
+        """各域已绑定燃气卡列表。"""
+        return self._post_encrypted(f"{API_PREFIX}/gascard/getDomainCarData", {}, token=token)
+
+    def get_card_count(self, token: str, domain_id: int = 1) -> dict[str, Any]:
+        return self._post_encrypted(
+            f"{API_PREFIX}/gascard/getCarDataNum", {"domainId": domain_id}, token=token
+        )
+
     def get_account_info(self, cons_no: str, token: str) -> dict[str, Any]:
         return self._post_encrypted(
             f"{API_PREFIX}/micro/bill/accountInfo", {"consNo": cons_no}, token=token
