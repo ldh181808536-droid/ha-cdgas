@@ -54,6 +54,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             out["user"] = user
             await _call("often", api.get_default_card, token)
             await _call("cards", api.get_cards, token)
+            await _call("domain_cards", api.get_domain_cards, token)
+            await _call("card_count", api.get_card_count, token)
             cons_no = str(call.data.get("cons_no") or coord.data.get("cons_no") or "")
             if not cons_no and isinstance(user, dict):
                 obj = user.get("obj") or {}
