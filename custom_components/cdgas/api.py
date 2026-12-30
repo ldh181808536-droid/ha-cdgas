@@ -269,6 +269,14 @@ class CdgasClient:
     def get_user_info(self, token: str) -> dict[str, Any]:
         return self._get(f"{API_PREFIX}/my/getUserInfo", token=token)
 
+    def get_default_card(self, token: str) -> dict[str, Any]:
+        """默认燃气户号卡片（前端 getDefaultCardInfo 实际调用的接口）。"""
+        return self._post_encrypted(f"{API_PREFIX}/gascard/getOften", {}, token=token)
+
+    def get_cards(self, token: str) -> dict[str, Any]:
+        """全部已绑定燃气卡列表。"""
+        return self._post_encrypted(f"{API_PREFIX}/gascard/getCarData", {}, token=token)
+
     def get_account_info(self, cons_no: str, token: str) -> dict[str, Any]:
         return self._post_encrypted(
             f"{API_PREFIX}/micro/bill/accountInfo", {"consNo": cons_no}, token=token
