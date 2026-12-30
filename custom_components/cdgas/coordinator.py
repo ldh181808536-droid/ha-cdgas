@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any
 
@@ -23,6 +23,9 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
+FEE_PAGE_SIZE = 24   # 约 4 年双月账单，用于趋势与年度汇总
+METER_PAGE_SIZE = 12  # 约 2 年双月抄表记录
+
 
 def _as_dict(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
@@ -36,7 +39,7 @@ def _as_list(value: Any) -> list[dict[str, Any]]:
     if isinstance(value, list):
         return [item for item in value if isinstance(item, dict)]
     if isinstance(value, dict):
-        for key in ("result", "records", "list", "rows"):
+        for key in ("result", "records", "list", "rows", "datas"):
             if isinstance(value.get(key), list):
                 return [item for item in value[key] if isinstance(item, dict)]
     return []
@@ -94,11 +97,13 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 raise UpdateFailed(str(user_res.get("msg") or "获取用户信息失败"))
 
         user_obj = _as_dict(user_res.get("obj"))
-        default_card = _as_dict(user_obj.get("defaultCasCode"))
-        cons_no = str(default_card.get("consNo") or "")
+        card, domain_name = await self._async_resolve_card(token, user_obj)
+        cons_no = str(card.get("consNo") or "")
 
         account_obj: dict[str, Any] = {}
         arrearage_obj: dict[str, Any] = {}
+        arrearage_ok = False
+        arrearage_msg = ""
         fee_records: list[dict[str, Any]] = []
         fee_total: int = 0
         meter_records: list[dict[str, Any]] = []
@@ -112,9 +117,14 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             arrearage_res = await self._optional(
                 self.client.get_arrearage, cons_no, token
             )
-            arrearage_obj = _as_dict(arrearage_res.get("obj"))
+            arrearage_ok = bool(arrearage_res.get("success"))
+            arrearage_msg = str(arrearage_res.get("msg") or "")
+            if arrearage_ok:
+                arrearage_obj = _as_dict(arrearage_res.get("obj"))
 
-            fee_res = await self._optional(self.client.get_fee_records, cons_no, token)
+            fee_res = await self._optional(
+                self.client.get_fee_records, cons_no, token, 1, FEE_PAGE_SIZE
+            )
             fee_obj = fee_res.get("obj") if isinstance(fee_res, dict) else None
             if isinstance(fee_obj, dict):
                 fee_records = _as_list(fee_obj)
@@ -126,25 +136,96 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 fee_records = _as_list(fee_obj)
                 fee_total = len(fee_records)
 
-            meter_res = await self._optional(self.client.get_meter_records, cons_no, token)
+            meter_res = await self._optional(
+                self.client.get_meter_records, cons_no, token, 1, METER_PAGE_SIZE
+            )
             meter_obj = meter_res.get("obj") if isinstance(meter_res, dict) else None
             meter_records = _as_list(meter_obj)
 
-        prepay = _as_dict(account_obj.get("prepayInfo"))
+        if not cons_no:
+            raise UpdateFailed(
+                "未找到已绑定的成都燃气户号，请先在成都燃气 App/小程序绑定燃气卡并设为常用卡"
+            )
+
+        # 卡片与账户信息互补，账户接口失败时仍能用卡片信息展示用户/地址
+        merged_account = dict(card)
+        merged_account.update({k: v for k, v in account_obj.items() if v is not None})
+
         return {
             "user": user_obj,
-            "default": default_card,
+            "default": merged_account,
+            "card": card,
+            "domain_name": domain_name or card.get("domainName") or "成都燃气",
             "cons_no": cons_no,
-            "account": account_obj,
-            "prepay": prepay,
+            "account": merged_account,
+            "prepay": {},
             "arrearage": arrearage_obj,
+            "arrearage_ok": arrearage_ok,
+            "arrearage_msg": arrearage_msg,
             "fee_records": fee_records,
             "fee_total": fee_total,
             "meter_records": meter_records,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
         }
 
+    async def _async_resolve_card(
+        self, token: str, user_obj: dict[str, Any]
+    ) -> tuple[dict[str, Any], str]:
+        """从各业务域中找出用户绑定的燃气户号卡片。
+
+        实测账号 getOften/getCarData 为空，真实卡在 getDomainCarData 的 domainId=2
+        「成都燃气」域下；因此优先查域内卡片，并偏好 isOften=1。
+        """
+        candidates: list[dict[str, Any]] = []
+        domain_name = ""
+
+        domain_res = await self._optional(self.client.get_domain_cards, token)
+        domains = domain_res.get("obj") if isinstance(domain_res, dict) else None
+        if isinstance(domains, list):
+            for domain in domains:
+                if not isinstance(domain, dict):
+                    continue
+                name = str(domain.get("domainName") or "")
+                for card in _as_list(domain.get("datas")):
+                    if not card.get("consNo"):
+                        continue
+                    card = dict(card)
+                    card.setdefault("domainName", name)
+                    candidates.append(card)
+                    if not domain_name and name:
+                        domain_name = name
+
+        if not candidates:
+            often_res = await self._optional(self.client.get_default_card, token)
+            card = _as_dict(often_res.get("obj")) if isinstance(often_res, dict) else {}
+            if card.get("consNo"):
+                candidates.append(card)
+
+        if not candidates:
+            cards_res = await self._optional(self.client.get_cards, token)
+            obj = cards_res.get("obj") if isinstance(cards_res, dict) else None
+            for card in _as_list(obj):
+                if card.get("consNo"):
+                    candidates.append(card)
+
+        if not candidates:
+            return {}, ""
+
+        current_domain = user_obj.get("currentDomainId")
+
+        def _rank(card: dict[str, Any]) -> tuple[int, int, int]:
+            is_often = 0 if str(card.get("isOften")) == "1" else 1
+            same_domain = 0 if current_domain is not None and card.get("domainId") == current_domain else 1
+            return (is_often, same_domain, 0)
+
+        candidates.sort(key=_rank)
+        selected = candidates[0]
+        if not domain_name:
+            domain_name = str(selected.get("domainName") or "")
+        return selected, domain_name
+
     async def _optional(self, func: Any, *args: Any) -> dict[str, Any]:
-        """单个业务接口失败不影响余额等其他实体。"""
+        """单个业务接口失败不影响其他实体。"""
         try:
             result = await self.hass.async_add_executor_job(func, *args)
         except Exception as err:  # noqa: BLE001
