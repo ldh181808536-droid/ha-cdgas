@@ -297,7 +297,7 @@ class CdgasClient:
         )
 
     def get_fee_records(
-        self, cons_no: str, token: str, page_no: int = 1, page_size: int = 12
+        self, cons_no: str, token: str, page_no: int = 1, page_size: int = 24
     ) -> dict[str, Any]:
         return self._post_encrypted(
             f"{API_PREFIX}/micro/bill/feeRecord",
@@ -314,7 +314,7 @@ class CdgasClient:
         )
 
     def get_meter_records(
-        self, cons_no: str, token: str, page_no: int = 1, page_size: int = 6
+        self, cons_no: str, token: str, page_no: int = 1, page_size: int = 12
     ) -> dict[str, Any]:
         return self._post_encrypted(
             f"{API_PREFIX}/micro/readMeter/list",
