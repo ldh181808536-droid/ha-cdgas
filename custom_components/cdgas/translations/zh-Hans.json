@@ -3,11 +3,23 @@
     "step": {
       "user": {
         "title": "登录成都燃气",
-        "description": "选择登录方式并填写信息。短信验证码登录会先向手机号发送验证码。",
+        "description": "选择登录方式并填写信息。短信验证码登录将在下一步提供“获取验证码”按钮。",
         "data": {
           "auth_type": "登录方式",
           "mobile": "手机号",
           "password": "密码"
+        }
+      },
+      "sms_menu": {
+        "title": "短信验证码登录",
+        "description": "手机号：{mobile}。{status}",
+        "menu_options": {
+          "sms_send": "获取验证码",
+          "sms_code": "输入验证码登录"
+        },
+        "menu_option_descriptions": {
+          "sms_send": "向该手机号发送登录验证码",
+          "sms_code": "已收到验证码，去输入并登录"
         }
       },
       "sms_code": {

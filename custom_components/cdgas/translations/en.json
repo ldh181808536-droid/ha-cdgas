@@ -3,11 +3,23 @@
     "step": {
       "user": {
         "title": "Log in to Chengdu Gas",
-        "description": "Choose a login method and enter your details. SMS login will send a verification code first.",
+        "description": "Choose a login method and enter your details. SMS login will show a Get verification code button on the next step.",
         "data": {
           "auth_type": "Login method",
           "mobile": "Mobile number",
           "password": "Password"
+        }
+      },
+      "sms_menu": {
+        "title": "SMS verification code login",
+        "description": "Mobile number: {mobile}. {status}",
+        "menu_options": {
+          "sms_send": "Get verification code",
+          "sms_code": "Enter verification code"
+        },
+        "menu_option_descriptions": {
+          "sms_send": "Send a login verification code to this mobile number",
+          "sms_code": "Already received the code, enter it to log in"
         }
       },
       "sms_code": {

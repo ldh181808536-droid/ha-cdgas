@@ -44,6 +44,7 @@ class CdgasConfigFlow(ConfigFlow, domain=DOMAIN):
         self._mobile: str = ""
         self._auth_type: str = AUTH_PASSWORD
         self._pending_mobile: str = ""
+        self._sms_status: str = ""
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -74,21 +75,11 @@ class CdgasConfigFlow(ConfigFlow, domain=DOMAIN):
             elif auth_type == AUTH_PASSWORD and not password:
                 errors["base"] = "password_required"
             elif auth_type == AUTH_SMS:
-                try:
-                    result = await self.hass.async_add_executor_job(
-                        self._send_sms_blocking, mobile
-                    )
-                except CdgasApiError:
-                    errors["base"] = "sms_send_failed"
-                except Exception:  # noqa: BLE001
-                    errors["base"] = "cannot_connect"
-                else:
-                    if result.get("success"):
-                        self._pending_mobile = mobile
-                        self._mobile = mobile
-                        self._auth_type = auth_type
-                        return await self.async_step_sms_code()
-                    errors["base"] = "sms_send_failed"
+                self._pending_mobile = mobile
+                self._mobile = mobile
+                self._auth_type = auth_type
+                self._sms_status = "请先点击“获取验证码”。"
+                return await self.async_step_sms_menu()
             else:
                 try:
                     login, _user = await self.hass.async_add_executor_job(
@@ -108,6 +99,43 @@ class CdgasConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=schema,
             errors=errors,
         )
+
+    async def async_step_sms_menu(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """短信登录步骤：提供“获取验证码”和“输入验证码登录”两个按钮。"""
+        return self.async_show_menu(
+            step_id="sms_menu",
+            menu_options=["sms_send", "sms_code"],
+            description_placeholders={
+                "mobile": self._pending_mobile or self._mobile,
+                "status": self._sms_status or "请先点击“获取验证码”。",
+            },
+        )
+
+    async def async_step_sms_send(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """点击“获取验证码”后真正发送短信，然后跳到验证码输入页。"""
+        mobile = self._pending_mobile or self._mobile
+        if not mobile:
+            return await self.async_step_user()
+        try:
+            result = await self.hass.async_add_executor_job(
+                self._send_sms_blocking, mobile
+            )
+        except CdgasApiError as err:
+            self._sms_status = f"发送验证码失败：{err}"
+            return await self.async_step_sms_menu()
+        except Exception:  # noqa: BLE001
+            self._sms_status = "发送验证码失败：网络异常，请稍后重试。"
+            return await self.async_step_sms_menu()
+        if not result.get("success"):
+            msg = str(result.get("msg") or "请稍后重试")
+            self._sms_status = f"发送验证码失败：{msg}"
+            return await self.async_step_sms_menu()
+        self._sms_status = "验证码已发送，请查收短信后输入验证码。"
+        return await self.async_step_sms_code()
 
     async def async_step_sms_code(
         self, user_input: dict[str, Any] | None = None
