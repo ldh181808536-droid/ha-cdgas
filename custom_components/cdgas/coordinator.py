@@ -20,7 +20,9 @@ from .const import (
     CONF_TOKEN,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
+    IDLE_SCAN_INTERVAL_MINUTES,
 )
+from .poll_guard import PollGuard, is_poll_blocked
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,6 +54,9 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, client: CdgasClient) -> None:
         self.entry = entry
         self.client = client
+        self._poll_guard = PollGuard(
+            hass, f"{DOMAIN}_{entry.entry_id}", entry.title or "成都燃气"
+        )
         super().__init__(
             hass,
             _LOGGER,
@@ -61,9 +66,20 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     @staticmethod
     def _random_interval() -> timedelta:
-        """在基准间隔的 70%~150% 之间随机取值，避免每天固定时间轮询。"""
-        base = DEFAULT_SCAN_INTERVAL_MINUTES
-        return timedelta(minutes=random.randint(int(base * 0.7), int(base * 1.5)))
+        """在 11～13 小时之间随机取值，约每 12 小时拉取一次。"""
+        low, high = IDLE_SCAN_INTERVAL_MINUTES
+        return timedelta(minutes=random.randint(low, high))
+
+    async def _async_pause_poll(self, reason: Any) -> None:
+        """拒绝/黑名单时停止自动轮询并推送告警。"""
+        self.update_interval = None
+        await self._poll_guard.async_pause(reason)
+
+    async def async_manual_refresh(self) -> None:
+        """手动刷新：恢复轮询后再拉取一次。"""
+        self._poll_guard.reset()
+        self.update_interval = self._random_interval()
+        await self.async_refresh()
 
     async def _async_update_data(self) -> dict[str, Any]:
         self.update_interval = self._random_interval()
@@ -74,21 +90,37 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             user_res = await self.hass.async_add_executor_job(self.client.get_user_info, token)
         except CdgasAuthError as err:
+            if is_poll_blocked(err):
+                await self._async_pause_poll(err)
+                raise UpdateFailed(f"成都燃气轮询已暂停: {err}") from err
             token = await self._async_relogin()
             try:
                 user_res = await self.hass.async_add_executor_job(
                     self.client.get_user_info, token
                 )
             except CdgasAuthError as err2:
+                if is_poll_blocked(err2):
+                    await self._async_pause_poll(err2)
+                    raise UpdateFailed(f"成都燃气轮询已暂停: {err2}") from err2
                 raise ConfigEntryAuthFailed(str(err2)) from err2
             except Exception as err2:  # noqa: BLE001
+                if is_poll_blocked(err2):
+                    await self._async_pause_poll(err2)
+                    raise UpdateFailed(f"成都燃气轮询已暂停: {err2}") from err2
                 raise UpdateFailed(f"连接成都燃气失败: {err2}") from err2
         except Exception as err:  # noqa: BLE001
+            if is_poll_blocked(err):
+                await self._async_pause_poll(err)
+                raise UpdateFailed(f"成都燃气轮询已暂停: {err}") from err
             raise UpdateFailed(f"连接成都燃气失败: {err}") from err
 
         if not isinstance(user_res, dict):
             raise UpdateFailed("成都燃气返回格式异常")
         if not user_res.get("success"):
+            msg = str(user_res.get("msg") or "")
+            if is_poll_blocked(msg):
+                await self._async_pause_poll(msg)
+                raise UpdateFailed(f"成都燃气轮询已暂停: {msg}")
             if self.client._is_auth_failure(user_res):  # noqa: SLF001
                 token = await self._async_relogin()
                 try:
@@ -96,6 +128,9 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self.client.get_user_info, token
                     )
                 except Exception as err:  # noqa: BLE001
+                    if is_poll_blocked(err):
+                        await self._async_pause_poll(err)
+                        raise UpdateFailed(f"成都燃气轮询已暂停: {err}") from err
                     raise ConfigEntryAuthFailed(f"重新登录后仍失败: {err}") from err
                 if not isinstance(user_res, dict) or not user_res.get("success"):
                     raise ConfigEntryAuthFailed(
@@ -159,6 +194,8 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         merged_account = dict(card)
         merged_account.update({k: v for k, v in account_obj.items() if v is not None})
 
+        if self._poll_guard.paused:
+            self._poll_guard.reset()
         return {
             "user": user_obj,
             "default": merged_account,
@@ -237,11 +274,18 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             result = await self.hass.async_add_executor_job(func, *args)
         except Exception as err:  # noqa: BLE001
+            if is_poll_blocked(err):
+                await self._async_pause_poll(err)
+                raise UpdateFailed(f"成都燃气轮询已暂停: {err}") from err
             _LOGGER.warning("成都燃气可选接口 %s 调用失败: %s", getattr(func, "__name__", func), err)
             return {}
         if not isinstance(result, dict):
             return {}
         if not result.get("success"):
+            msg = str(result.get("msg") or "")
+            if is_poll_blocked(msg):
+                await self._async_pause_poll(msg)
+                raise UpdateFailed(f"成都燃气轮询已暂停: {msg}")
             _LOGGER.warning(
                 "成都燃气可选接口 %s 返回失败: %s",
                 getattr(func, "__name__", func),
@@ -259,8 +303,14 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.client.login_password, mobile, password
             )
         except CdgasAuthError as err:
+            if is_poll_blocked(err):
+                await self._async_pause_poll(err)
+                raise UpdateFailed(f"成都燃气轮询已暂停: {err}") from err
             raise ConfigEntryAuthFailed(str(err)) from err
         except CdgasApiError as err:
+            if is_poll_blocked(err):
+                await self._async_pause_poll(err)
+                raise UpdateFailed(f"成都燃气轮询已暂停: {err}") from err
             raise UpdateFailed(f"自动重新登录失败: {err}") from err
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(f"自动重新登录失败: {err}") from err
