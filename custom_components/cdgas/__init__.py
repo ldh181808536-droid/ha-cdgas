@@ -12,7 +12,7 @@ from .api import CdgasClient
 from .const import CONF_TOKEN, DOMAIN
 from .coordinator import CdgasCoordinator
 
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
+PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
 
 SERVICE_DUMP_RAW = "dump_raw"
 
