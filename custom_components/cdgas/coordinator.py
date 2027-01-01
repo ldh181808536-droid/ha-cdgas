@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import logging
+import random
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -55,10 +56,17 @@ class CdgasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             hass,
             _LOGGER,
             name=f"{DOMAIN}_{entry.entry_id}",
-            update_interval=timedelta(minutes=DEFAULT_SCAN_INTERVAL_MINUTES),
+            update_interval=self._random_interval(),
         )
 
+    @staticmethod
+    def _random_interval() -> timedelta:
+        """在基准间隔的 70%~150% 之间随机取值，避免每天固定时间轮询。"""
+        base = DEFAULT_SCAN_INTERVAL_MINUTES
+        return timedelta(minutes=random.randint(int(base * 0.7), int(base * 1.5)))
+
     async def _async_update_data(self) -> dict[str, Any]:
+        self.update_interval = self._random_interval()
         token = str(self.entry.data.get(CONF_TOKEN) or "")
         if not token:
             token = await self._async_relogin()
